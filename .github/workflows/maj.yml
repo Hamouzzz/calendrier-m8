@@ -17,7 +17,7 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/checkout@v5
-      - run: python3 maj.py
+      - run:  python3 maj.py && cp index.html public/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: public
