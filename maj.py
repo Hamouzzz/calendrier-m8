@@ -22,6 +22,22 @@ def champ(evenement, nom):
 def propre(t):
     return t.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
 
+def defaire(t):
+    return t.replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+def enrichir(e):
+    parties = [p.strip() for p in defaire(champ(e, "DESCRIPTION")).split(" · ")]
+    jeu = parties[0]
+    competition = " · ".join(parties[1:])
+    if not jeu:
+        return e
+    titre = f"{jeu} | {defaire(champ(e, 'SUMMARY'))}"
+    e = re.sub(r"^SUMMARY[^:\n]*:.*$", lambda m: "SUMMARY:" + propre(titre), e, flags=re.M)
+    e = re.sub(r"^LOCATION[^:\n]*:.*\n?", "", e, flags=re.M)
+    if competition:
+        e = e.replace("\nEND:VEVENT", "\nLOCATION:" + propre(competition) + "\nEND:VEVENT")
+    return e
+
 def deja_present(adversaire, debut, evenements):
     for e in evenements:
         try:
@@ -34,15 +50,18 @@ def deja_present(adversaire, debut, evenements):
 
 evenements = lire_source()
 total_auto = len(evenements)
+automatiques = list(evenements)
+evenements = [enrichir(e) for e in evenements]
 maintenant = datetime.now(timezone.utc).strftime(FMT)
 
 with open("manuels.csv", encoding="utf-8") as f:
     for m in csv.DictReader(f):
         debut = datetime.strptime(m["date_heure_paris"], "%Y-%m-%d %H:%M")
         debut = debut.replace(tzinfo=ZoneInfo("Europe/Paris")).astimezone(timezone.utc)
-        if deja_present(m["adversaire"], debut, evenements[:total_auto]):
+        if deja_present(m["adversaire"], debut, automatiques):
             continue
-        titre = f"Gentle Mates – {m['adversaire']}"
+        jeu, _, competition = m["competition"].partition(" · ")
+        titre = f"{jeu} | Gentle Mates – {m['adversaire']}"
         evenements.append("\n".join([
             "BEGIN:VEVENT",
             f"UID:{m['id']}@calendrier-m8",
@@ -50,6 +69,7 @@ with open("manuels.csv", encoding="utf-8") as f:
             f"DTSTART:{debut.strftime(FMT)}",
             f"DTEND:{(debut + timedelta(hours=2)).strftime(FMT)}",
             f"SUMMARY:{propre(titre)}",
+            f"LOCATION:{propre(competition)}",
             f"DESCRIPTION:{propre(m['competition'])} (ajout manuel)",
             "END:VEVENT"]))
 
