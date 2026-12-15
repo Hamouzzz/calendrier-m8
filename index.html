@@ -21,6 +21,10 @@ h1{font-size:1.1rem;margin:0 0 14px;letter-spacing:.04em;color:var(--dim);font-w
 .hero .vs{font-size:1.35rem;font-weight:700;margin:10px 0 4px}
 .hero .meta{color:var(--dim);font-size:.9rem}
 .count{font-size:2rem;font-weight:800;margin-top:12px;color:var(--acc);font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
+.tabs button{flex:1;border:0;background:none;color:var(--dim);font:inherit;font-weight:600;padding:8px;border-radius:9px}
+.tabs button[aria-pressed=true]{background:var(--acc);color:#0b1020}
+.item .s{float:right;color:var(--dim);font-size:.75rem}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
 .chips button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:99px;padding:7px 14px;font:inherit;font-size:.9rem}
 .chips button[aria-pressed=true]{background:var(--acc);color:#0b1020;border-color:var(--acc);font-weight:700}
@@ -35,6 +39,7 @@ footer{color:var(--dim);font-size:.75rem;text-align:center;margin-top:18px}
 <body>
 <main>
 <h1>PROCHAINS MATCHS · M8</h1>
+<div class="tabs" id="tabs"></div>
 <div id="hero"></div>
 <div class="chips" id="chips"></div>
 <div id="list"></div>
@@ -42,7 +47,7 @@ footer{color:var(--dim);font-size:.75rem;text-align:center;margin-top:18px}
 </main>
 <script>
 var TZ = "Europe/Paris";
-var events = [], filtre = "Tous", cible = null;
+var events = [], filtre = "Tous", cible = null, onglet = "avenir";
 
 function lire(texte) {
   var lignes = texte.replace(/\r?\n[ \t]/g, "").split(/\r?\n/), out = [], cur = null;
@@ -67,12 +72,16 @@ function preparer(brut) {
     var jour = !!e.DTSTART_DATE, debut = dateIcs(e.DTSTART_DATE || e.DTSTART);
     if (debut === null) return;
     var fin = dateIcs(e.DTEND_DATE || e.DTEND) || (jour ? debut + 864e5 : debut + 72e5);
-    if (fin <= now) return;
+    var passe = fin <= now;
+    if (passe && now - fin > 45 * 864e5) return;
     var titre = e.SUMMARY || "", k = titre.indexOf(" | ");
     res.push({ jeu: k > -1 ? titre.slice(0, k) : "Autre", titre: k > -1 ? titre.slice(k + 3) : titre,
-      lieu: e.LOCATION || "", debut: debut, fin: fin, jour: jour });
+      lieu: e.LOCATION || "", debut: debut, fin: fin, jour: jour, passe: passe });
   });
   return res.sort(function (a, b) { return a.debut - b.debut; });
+}
+function masquer(t) {
+  return t.replace(/\d+\s*[-–]\s*\d+/, "• – •");
 }
 function fmt(ms, jour) {
   var o = jour ? { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" }
@@ -82,10 +91,11 @@ function fmt(ms, jour) {
 function el(tag, cls, txt) { var n = document.createElement(tag); if (cls) n.className = cls; if (txt !== undefined) n.textContent = txt; return n; }
 
 function dessiner() {
-  var vus = events.filter(function (e) { return filtre === "Tous" || e.jeu === filtre; });
+  var vus = events.filter(function (e) { return (onglet === "passe") === e.passe && (filtre === "Tous" || e.jeu === filtre); });
+  if (onglet === "passe") vus.reverse();
   var hero = document.getElementById("hero"), liste = document.getElementById("list");
   hero.innerHTML = ""; liste.innerHTML = ""; cible = null;
-  var prochain = vus.filter(function (e) { return !e.jour; })[0];
+  var prochain = onglet === "avenir" ? vus.filter(function (e) { return !e.jour; })[0] : null;
   if (prochain) {
     var h = el("div", "hero");
     h.appendChild(el("span", "tag", prochain.jeu));
@@ -95,11 +105,17 @@ function dessiner() {
     hero.appendChild(h); cible = prochain; tic();
   }
   var reste = vus.filter(function (e) { return e !== prochain; });
-  if (!vus.length) liste.appendChild(el("div", "msg", "Aucun match annoncé pour le moment."));
+  if (!vus.length) liste.appendChild(el("div", "msg", onglet === "passe" ? "Aucun résultat récent." : "Aucun match annoncé pour le moment."));
   reste.forEach(function (e) {
     var it = el("div", "item");
     it.appendChild(el("div", "g", e.jeu));
-    it.appendChild(el("div", "t", e.titre));
+    var tt = el("div", "t", onglet === "passe" ? masquer(e.titre) : e.titre);
+    it.appendChild(tt);
+    if (onglet === "passe" && masquer(e.titre) !== e.titre) {
+      it.appendChild(el("div", "s", "touche pour voir le score"));
+      var vu = false;
+      it.onclick = function () { vu = !vu; tt.textContent = vu ? e.titre : masquer(e.titre); };
+    }
     var fin = e.jour && e.fin - e.debut > 864e5 ? " → " + fmt(e.fin - 864e5, true) : "";
     it.appendChild(el("div", "d", (e.jour ? "Journée entière · " : "") + fmt(e.debut, e.jour) + fin + (e.lieu ? " · " + e.lieu : "")));
     liste.appendChild(it);
@@ -113,8 +129,16 @@ function tic() {
       m = Math.floor(s % 3600 / 60), x = s % 60;
   c.textContent = (j ? j + " j " : "") + h + " h " + String(m).padStart(2, "0") + " min" + (j ? "" : " " + String(x).padStart(2, "0") + " s");
 }
+function onglets() {
+  var z = document.getElementById("tabs"); z.innerHTML = "";
+  [["avenir", "À venir"], ["passe", "Résultats"]].forEach(function (o) {
+    var b = el("button", "", o[1]); b.setAttribute("aria-pressed", o[0] === onglet ? "true" : "false");
+    b.onclick = function () { onglet = o[0]; filtre = "Tous"; onglets(); puces(); dessiner(); };
+    z.appendChild(b);
+  });
+}
 function puces() {
-  var jeux = ["Tous"]; events.forEach(function (e) { if (jeux.indexOf(e.jeu) < 0) jeux.push(e.jeu); });
+  var jeux = ["Tous"]; events.forEach(function (e) { if ((onglet === "passe") === e.passe && jeux.indexOf(e.jeu) < 0) jeux.push(e.jeu); });
   var z = document.getElementById("chips"); z.innerHTML = "";
   jeux.forEach(function (j) {
     var b = el("button", "", j); b.setAttribute("aria-pressed", j === filtre ? "true" : "false");
@@ -123,7 +147,7 @@ function puces() {
   });
 }
 fetch("calendrier.ics?v=" + Date.now()).then(function (r) { return r.text(); }).then(function (t) {
-  events = preparer(lire(t)); puces(); dessiner(); setInterval(tic, 1000);
+  events = preparer(lire(t)); onglets(); puces(); dessiner(); setInterval(tic, 1000);
 }).catch(function () {
   document.getElementById("list").appendChild(el("div", "msg", "Impossible de charger le calendrier. Réessaie dans un instant."));
 });
