@@ -3,12 +3,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-# (adresse, jeu imposé ou None, obligatoire ?, mot à trouver dans le titre ou None)
+# (adresse, jeu imposé ou None, obligatoire ?, mot à trouver dans le titre ou None, équipe)
 SOURCES = [
-    ("https://api.esportly.eu/functions/v1/calendrier/equipe/gentle-mates.ics", None, True, None),
-    ("https://www.vlr.gg/team/ical/12694", "VALORANT", False, None),
-    ("https://www.vlr.gg/team/ical/21093", "VALORANT GC", False, None),
-    ("https://codmunity.gg/api/public/cdl-calendar", "Call of Duty", False, "Gentle Mates|Gentle Green|Gentle Pink"),
+    ("https://api.esportly.eu/functions/v1/calendrier/equipe/gentle-mates.ics", None, True, None, "Gentle Mates"),
+    ("https://www.vlr.gg/team/ical/12694", "VALORANT", False, None, "Gentle Mates"),
+    ("https://www.vlr.gg/team/ical/21093", "VALORANT GC", False, None, "Gentle Mates"),
+    ("https://codmunity.gg/api/public/cdl-calendar", "Call of Duty", False, "Gentle Mates|Gentle Green|Gentle Pink", "Gentle Mates"),
+    ("https://pub.fotmob.com/prod/pub/api/v2/calendar/team/8633.ics", "Football", False, None, "Real Madrid"),
+    ("https://pub.fotmob.com/prod/pub/api/v2/calendar/team/6262.ics", "Football", False, None, "Maroc"),
+    ("https://smartcalendars.ai/cal/625c8927fe035151ba699245dd871d143785c438ca57069495a7be540c62478a.ics", "NFL", False, None, "Chicago Bears"),
 ]
 FMT = "%Y%m%dT%H%M%SZ"
 
@@ -60,6 +63,13 @@ def enrichir(e, jeu_impose):
         e = remplacer(e, "LOCATION", competition)
     return e
 
+def prefixer(e, jeu):
+    """Pour le sport : on ajoute seulement 'Football | ' ou 'NFL | ' au titre."""
+    titre = defaire(champ(e, "SUMMARY"))
+    if not titre.startswith(jeu + " |"):
+        titre = f"{jeu} | {titre}"
+    return remplacer(e, "SUMMARY", titre)
+
 def debut(e):
     try:
         return datetime.strptime(champ(e, "DTSTART"), FMT).replace(tzinfo=timezone.utc)
@@ -76,7 +86,7 @@ def doublon(e, existants):
         for x in existants)
 
 evenements, bilan = [], []
-for url, jeu, obligatoire, filtre in SOURCES:
+for url, jeu, obligatoire, filtre, equipe in SOURCES:
     ajoutes = 0
     avant = list(evenements)
     for e in lire(url, obligatoire):
@@ -86,12 +96,16 @@ for url, jeu, obligatoire, filtre in SOURCES:
         jeu_e = jeu
         if jeu == "Call of Duty" and ("gentle green" in titre_brut or "gentle pink" in titre_brut):
             jeu_e = "Call of Duty Challengers"
-        e = enrichir(e, jeu_e)
-        if doublon(e, avant):
+        if equipe == "Gentle Mates":
+            e = enrichir(e, jeu_e)
+        else:
+            e = prefixer(e, jeu_e)
+        e = remplacer(e, "X-M8-EQUIPE", equipe)
+        if equipe == "Gentle Mates" and doublon(e, avant):
             continue
         evenements.append(e)
         ajoutes += 1
-    bilan.append(f"{ajoutes} de {url.split('/')[2]}")
+    bilan.append(f"{ajoutes} {equipe} ({url.split('/')[2] if '//' in url else 'lien manquant'})")
 
 maintenant = datetime.now(timezone.utc).strftime(FMT)
 manuels = 0
@@ -109,6 +123,7 @@ with open("manuels.csv", encoding="utf-8") as f:
             f"SUMMARY:{propre(f'{jeu} | Gentle Mates – ' + m['adversaire'])}",
             f"LOCATION:{propre(competition)}",
             f"DESCRIPTION:{propre(m['competition'])} (ajout manuel)",
+            "X-M8-EQUIPE:Gentle Mates",
             "END:VEVENT"])
         if not doublon(e, evenements):
             evenements.append(e)
@@ -128,6 +143,7 @@ if Path("tournois.csv").exists():
                 f"SUMMARY:{propre(t['jeu'] + ' | ' + t['titre'])}",
                 f"LOCATION:{propre(t['competition'])}",
                 "TRANSP:TRANSPARENT",
+                "X-M8-EQUIPE:Gentle Mates",
                 "END:VEVENT"]))
             tournois += 1
 
